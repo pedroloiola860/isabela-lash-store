@@ -116,7 +116,7 @@
     <div id="adminDashboard" class="admin-hidden">
       <div class="admin-actions"><span id="adminWelcome" style="margin-right:auto;font-size:13px"></span><button class="admin-btn secondary" id="adminRefresh" type="button">Atualizar lista</button><button class="admin-btn secondary" id="adminLogout" type="button">Sair</button></div>
       <div id="adminStatus" class="admin-status" role="status">Conectando ao Supabase…</div>
-      <h3 class="admin-section-title" id="adminFormTitle">Cadastrar produto</h3>
+      <h3 class="admin-section-title" id="adminFormTitle">Adicionar novo produto</h3>
       <form id="adminProductForm" class="admin-form">
         <input type="hidden" id="adminProductId">
         <label class="admin-field">Nome do produto<input id="adminProductName" maxlength="140" required></label>
@@ -127,7 +127,7 @@
         <label class="admin-field">Foto do produto<input id="adminProductImage" type="file" accept="image/jpeg,image/png,image/webp"><small>JPEG, PNG ou WebP. Até 5 MB. Se não escolher outra foto, a imagem atual será mantida.</small><div class="admin-image-preview" id="adminImagePreview"><img id="adminImagePreviewImg" alt="Foto atual do produto"><span id="adminImagePreviewText">Foto atual do produto</span></div></label>
         <label class="admin-field">Ordem de exibição<input id="adminProductOrder" type="number" step="1" value="0"></label>
         <label class="admin-field"><span>Produto ativo</span><select id="adminProductActive"><option value="true">Sim</option><option value="false">Não</option></select></label>
-        <div class="admin-field full admin-actions"><button class="admin-btn" type="submit" id="adminSaveProduct">Salvar produto</button><button class="admin-btn secondary" type="button" id="adminCancelEdit">Limpar formulário</button></div>
+        <div class="admin-field full admin-actions"><button class="admin-btn" type="submit" id="adminSaveProduct">Adicionar produto</button><button class="admin-btn secondary" type="button" id="adminCancelEdit">Limpar formulário</button></div>
       </form>
       <h3 class="admin-section-title">Produtos cadastrados no Supabase</h3>
       <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Produto</th><th>Preço</th><th>Estoque</th><th>Status</th><th>Ações</th></tr></thead><tbody id="adminProductsBody"><tr><td colspan="5">Carregando…</td></tr></tbody></table></div>
@@ -138,7 +138,6 @@
 <div class="lightbox" id="lightbox" aria-modal="true" role="dialog" aria-label="Foto ampliada"><button class="lightbox-close" id="lightboxClose" aria-label="Fechar">&times;</button><img id="lightboxImage" alt="Foto do produto ampliada"></div><footer class="footer"><div class="wrap">© 2026 Isabela Lash Store · Rondonópolis – MT<br><a class="admin-entry" href="#admin" id="openAdminPanel">Acesso administrativo</a><div class="fine">Preços e disponibilidade sujeitos a confirmação no atendimento.</div></div></footer>
 <script>
 (() => {
-  const cards = Array.from(document.querySelectorAll('#products .product'));
   const search = document.getElementById('search');
   const filters = Array.from(document.querySelectorAll('#filters .filter'));
   const grid = document.getElementById('products');
@@ -148,7 +147,7 @@
   function applyFilters() {
     const query = normalize(search.value);
     let visibleCount = 0;
-    cards.forEach(card => {
+    grid.querySelectorAll('.product').forEach(card => {
       const categoryMatches = selectedCategory === 'Todos' ||
         normalize(card.dataset.cat) === normalize(selectedCategory);
       const searchable = normalize((card.dataset.name || '') + ' ' + card.innerText);
@@ -218,14 +217,16 @@
     lightboxImage.removeAttribute('src');
     document.body.style.overflow = '';
   }
-  document.querySelectorAll('.photo img').forEach(img => {
-    img.addEventListener('click', () => openLightbox(img));
-    img.addEventListener('keydown', event => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        openLightbox(img);
-      }
-    });
+  grid.addEventListener('click', event => {
+    const img = event.target.closest('.photo img');
+    if (img) openLightbox(img);
+  });
+  grid.addEventListener('keydown', event => {
+    const img = event.target.closest('.photo img');
+    if (img && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      openLightbox(img);
+    }
   });
   closeButton.addEventListener('click', closeLightbox);
   lightbox.addEventListener('click', event => {
@@ -238,6 +239,91 @@
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/* Produtos novos do Supabase: adiciona à vitrine sem substituir o catálogo original. */
+(() => {
+  const SUPABASE_URL = 'https://adcfpjveelnnspgudldo.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_8bePJDfdpKi0tk68QZe4vA_DJh39neD';
+  const grid = document.getElementById('products');
+  if (!grid || !window.supabase?.createClient) return;
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const normalize = value => (value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLocaleLowerCase('pt-BR');
+  const money = value => Number(value || 0).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
+
+  function appendProduct(product, categoryName) {
+    const name = String(product.name || '').trim();
+    if (!name) return;
+    const key = normalize(name);
+    const alreadyOnPage = Array.from(grid.querySelectorAll('.product')).some(card => normalize(card.dataset.name) === key);
+    if (alreadyOnPage) return;
+
+    const card = document.createElement('article');
+    card.className = 'product';
+    card.dataset.cat = categoryName || 'Produtos';
+    card.dataset.name = name;
+
+    const photo = document.createElement('div');
+    photo.className = 'photo';
+    if (product.image_url) {
+      const img = document.createElement('img');
+      img.src = product.image_url;
+      img.alt = name;
+      img.setAttribute('aria-label', 'Ampliar foto: ' + name);
+      img.setAttribute('role', 'button');
+      img.tabIndex = 0;
+      img.loading = 'lazy';
+      photo.appendChild(img);
+    } else {
+      const placeholder = document.createElement('div');
+      placeholder.className = 'photo-placeholder';
+      placeholder.textContent = 'Foto em breve';
+      photo.appendChild(placeholder);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'pbody';
+    const tag = document.createElement('div');
+    tag.className = 'tag';
+    tag.textContent = categoryName || 'Produto';
+    const title = document.createElement('h3');
+    title.textContent = name;
+    const desc = document.createElement('div');
+    desc.className = 'desc';
+    desc.textContent = product.description || '';
+    const price = document.createElement('div');
+    price.className = 'price';
+    price.textContent = money(product.price);
+    const buy = document.createElement('a');
+    buy.className = 'buy';
+    buy.target = '_blank';
+    buy.rel = 'noopener';
+    buy.href = 'https://wa.me/5566999822091?text=' + encodeURIComponent('Olá! Tenho interesse no produto ' + name + '.');
+    buy.textContent = 'Consultar pelo WhatsApp';
+    body.append(tag, title, desc, price, buy);
+    card.append(photo, body);
+    grid.appendChild(card);
+  }
+
+  async function loadPublicProducts() {
+    try {
+      const [{data: categories, error: categoryError}, {data: products, error: productError}] = await Promise.all([
+        client.from('categories').select('id,name,is_active'),
+        client.from('products').select('id,name,description,price,image_url,category_id,is_active,sort_order').eq('is_active', true).order('sort_order', {ascending:true}).order('name')
+      ]);
+      if (categoryError || productError) throw categoryError || productError;
+      const categoryMap = new Map((categories || []).map(category => [String(category.id), category.name]));
+      (products || []).forEach(product => appendProduct(product, categoryMap.get(String(product.category_id))));
+      const search = document.getElementById('search');
+      if (search) search.dispatchEvent(new Event('input', {bubbles:true}));
+    } catch (error) {
+      // If public read access is not enabled or the service is unavailable, keep the approved static catalog untouched.
+      console.warn('A vitrine manteve o catálogo original; não foi possível carregar produtos adicionais do Supabase.', error);
+    }
+  }
+  loadPublicProducts();
+  window.addEventListener('lash:catalog-updated', loadPublicProducts);
+})();
+</script>
 <script>
 (() => {
   const SUPABASE_URL = 'https://adcfpjveelnnspgudldo.supabase.co';
@@ -363,8 +449,8 @@
     $('adminProductId').value='';
     $('adminProductStock').value='0';
     $('adminProductOrder').value='0';
-    $('adminFormTitle').textContent='Cadastrar produto';
-    $('adminSaveProduct').textContent='Salvar produto';
+    $('adminFormTitle').textContent='Adicionar novo produto';
+    $('adminSaveProduct').textContent='Adicionar produto';
   }
   function editProduct(product) {
     $('adminProductId').value=product.id;
@@ -490,8 +576,7 @@
       }
 
       const categoryById = new Map(categories.map(category => [String(category.id), category.name]));
-      const cards = Array.from(document.querySelectorAll('#products .product'));
-      let updated = 0;
+          let updated = 0;
 
       products.forEach((product, index) => {
         const order = Number(product.sort_order || (index + 1));
