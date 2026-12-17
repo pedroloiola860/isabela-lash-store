@@ -250,78 +250,7 @@
   const normalize = value => (value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLocaleLowerCase('pt-BR');
   const money = value => Number(value || 0).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
 
-  function appendProduct(product, categoryName) {
-    const name = String(product.name || '').trim();
-    if (!name) return;
-    const key = normalize(name);
-    const alreadyOnPage = Array.from(grid.querySelectorAll('.product')).some(card => normalize(card.dataset.name) === key);
-    if (alreadyOnPage) return;
 
-    const card = document.createElement('article');
-    card.className = 'product';
-    card.dataset.cat = categoryName || 'Produtos';
-    card.dataset.name = name;
-
-    const photo = document.createElement('div');
-    photo.className = 'photo';
-    if (product.image_url) {
-      const img = document.createElement('img');
-      img.src = product.image_url;
-      img.alt = name;
-      img.setAttribute('aria-label', 'Ampliar foto: ' + name);
-      img.setAttribute('role', 'button');
-      img.tabIndex = 0;
-      img.loading = 'lazy';
-      photo.appendChild(img);
-    } else {
-      const placeholder = document.createElement('div');
-      placeholder.className = 'photo-placeholder';
-      placeholder.textContent = 'Foto em breve';
-      photo.appendChild(placeholder);
-    }
-
-    const body = document.createElement('div');
-    body.className = 'pbody';
-    const tag = document.createElement('div');
-    tag.className = 'tag';
-    tag.textContent = categoryName || 'Produto';
-    const title = document.createElement('h3');
-    title.textContent = name;
-    const desc = document.createElement('div');
-    desc.className = 'desc';
-    desc.textContent = product.description || '';
-    const price = document.createElement('div');
-    price.className = 'price';
-    price.textContent = money(product.price);
-    const buy = document.createElement('a');
-    buy.className = 'buy';
-    buy.target = '_blank';
-    buy.rel = 'noopener';
-    buy.href = 'https://wa.me/5566999822091?text=' + encodeURIComponent('Olá! Tenho interesse no produto ' + name + '.');
-    buy.textContent = 'Consultar pelo WhatsApp';
-    body.append(tag, title, desc, price, buy);
-    card.append(photo, body);
-    grid.appendChild(card);
-  }
-
-  async function loadPublicProducts() {
-    try {
-      const [{data: categories, error: categoryError}, {data: products, error: productError}] = await Promise.all([
-        client.from('categories').select('id,name,is_active'),
-        client.from('products').select('id,name,description,price,image_url,category_id,is_active,sort_order').eq('is_active', true).order('sort_order', {ascending:true}).order('name')
-      ]);
-      if (categoryError || productError) throw categoryError || productError;
-      const categoryMap = new Map((categories || []).map(category => [String(category.id), category.name]));
-      (products || []).forEach(product => appendProduct(product, categoryMap.get(String(product.category_id))));
-      const search = document.getElementById('search');
-      if (search) search.dispatchEvent(new Event('input', {bubbles:true}));
-    } catch (error) {
-      // If public read access is not enabled or the service is unavailable, keep the approved static catalog untouched.
-      console.warn('A vitrine manteve o catálogo original; não foi possível carregar produtos adicionais do Supabase.', error);
-    }
-  }
-  loadPublicProducts();
-  window.addEventListener('lash:catalog-updated', loadPublicProducts);
 })();
 </script>
 <script>
@@ -576,7 +505,10 @@
       }
 
       const categoryById = new Map(categories.map(category => [String(category.id), category.name]));
-          let updated = 0;
+      // Sincroniza os registros do Supabase com os cards já existentes no HTML.
+      // Não cria cards extras: editar o nome de um produto nunca duplica a vitrine.
+      const cards = Array.from(document.querySelectorAll('#products .product'));
+      let updated = 0;
 
       products.forEach((product, index) => {
         const order = Number(product.sort_order || (index + 1));
