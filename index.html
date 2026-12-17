@@ -471,6 +471,7 @@
 (() => {
   const SUPABASE_URL = 'https://adcfpjveelnnspgudldo.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_8bePJDfdpKi0tk68QZe4vA_DJh39neD';
+  const STORAGE_BUCKET = 'product-images';
   const money = value => Number(value || 0).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
   let publicClient = null;
   let loading = false;
@@ -478,7 +479,7 @@
   async function loadPublicCatalog() {
     if (loading) return;
     if (!window.supabase || !window.supabase.createClient) {
-      console.warn('[Lash Store] Biblioteca Supabase indisponível; catálogo HTML preservado.');
+      console.warn('[Lash Store] Biblioteca Supabase indisponível.');
       return;
     }
     loading = true;
@@ -489,7 +490,7 @@
           .select('id,name,description,price,stock,image_url,category_id,is_active,sort_order')
           .eq('is_active', true)
           .order('sort_order', {ascending:true})
-          .order('name', {ascending:true}),
+          .order('id', {ascending:true}),
         publicClient.from('categories')
           .select('id,name,is_active')
           .eq('is_active', true)
@@ -499,61 +500,74 @@
 
       const products = productsResult.data || [];
       const categories = categoriesResult.data || [];
-      if (!products.length) {
-        console.warn('[Lash Store] Nenhum produto ativo retornado. Catálogo HTML preservado.');
-        return;
-      }
+      const grid = document.getElementById('products');
+      if (!grid) throw new Error('A área de produtos não foi encontrada na página.');
 
       const categoryById = new Map(categories.map(category => [String(category.id), category.name]));
-      // Sincroniza os registros do Supabase com os cards já existentes no HTML.
-      // Não cria cards extras: editar o nome de um produto nunca duplica a vitrine.
-      const cards = Array.from(document.querySelectorAll('#products .product'));
-      let updated = 0;
+      const fragment = document.createDocumentFragment();
 
-      products.forEach((product, index) => {
-        const order = Number(product.sort_order || (index + 1));
-        const card = cards[order - 1];
-        if (!card) return;
-
-        const categoryName = categoryById.get(String(product.category_id)) || card.dataset.cat || '';
+      products.forEach(product => {
+        const categoryName = categoryById.get(String(product.category_id)) || 'Outros';
+        const card = document.createElement('article');
+        card.className = 'product';
+        card.dataset.id = String(product.id);
         card.dataset.name = product.name || '';
         card.dataset.cat = categoryName;
 
-        const title = card.querySelector('h3');
-        if (title && product.name) title.textContent = product.name;
-        const tag = card.querySelector('.tag');
-        if (tag) tag.textContent = categoryName;
-        const description = card.querySelector('.desc');
-        if (description && product.description) description.textContent = product.description;
-        const price = card.querySelector('.price');
-        if (price) price.textContent = money(product.price);
-
-        const image = card.querySelector('.photo img');
-        if (image) {
-          if (product.image_url) image.src = product.image_url;
-          image.alt = product.name || image.alt || 'Foto do produto';
+        const photo = document.createElement('div');
+        photo.className = 'photo';
+        if (product.image_url) {
+          const image = document.createElement('img');
+          image.src = product.image_url;
+          image.alt = product.name || 'Foto do produto';
+          image.loading = 'lazy';
+          image.decoding = 'async';
+          image.tabIndex = 0;
           image.setAttribute('aria-label', 'Ampliar foto: ' + (product.name || 'produto'));
+          photo.appendChild(image);
+        } else {
+          const placeholder = document.createElement('div');
+          placeholder.className = 'photo-placeholder';
+          placeholder.textContent = 'Foto em breve';
+          photo.appendChild(placeholder);
         }
 
-        const buy = card.querySelector('.buy');
-        if (buy) {
-          buy.dataset.product = product.name || '';
-          const size = card.querySelector('.size-select');
-          const suffix = size ? `, tamanho ${size.value}` : '';
-          buy.href = 'https://wa.me/5566999822091?text=' +
-            encodeURIComponent(`Olá! Tenho interesse no ${product.name || 'produto'}${suffix}.`);
-        }
-        updated++;
+        const body = document.createElement('div');
+        body.className = 'pbody';
+        const tag = document.createElement('div');
+        tag.className = 'tag';
+        tag.textContent = categoryName;
+        const title = document.createElement('h3');
+        title.textContent = product.name || 'Produto';
+        const description = document.createElement('div');
+        description.className = 'desc';
+        description.textContent = product.description || 'Consulte os detalhes pelo WhatsApp.';
+        const price = document.createElement('div');
+        price.className = 'price';
+        price.textContent = money(product.price);
+        const buy = document.createElement('a');
+        buy.className = 'buy';
+        buy.textContent = 'Consultar pelo WhatsApp';
+        buy.target = '_blank';
+        buy.rel = 'noopener';
+        buy.dataset.product = product.name || '';
+        buy.href = 'https://wa.me/5566999822091?text=' +
+          encodeURIComponent('Olá! Tenho interesse no ' + (product.name || 'produto') + '.');
+
+        body.append(tag, title, description, price, buy);
+        card.append(photo, body);
+        fragment.appendChild(card);
       });
 
-      const activeOrders = new Set(products.map((product, index) => Number(product.sort_order || (index + 1))));
-      cards.forEach((card, index) => { card.hidden = !activeOrders.has(index + 1); });
+      // Substitui os cards antigos por uma renderização completa do banco.
+      // Assim, todos os produtos ativos aparecem uma única vez, sem depender de sort_order.
+      grid.replaceChildren(fragment);
 
       const search = document.getElementById('search');
       if (search) search.dispatchEvent(new Event('input', {bubbles:true}));
-      console.info(`[Lash Store] Vitrine sincronizada: ${updated} produto(s) ativo(s) do Supabase.`);
+      console.info('[Lash Store] Vitrine carregada: ' + products.length + ' produto(s) ativo(s).');
     } catch (error) {
-      console.error('[Lash Store] Falha ao sincronizar vitrine. Catálogo HTML mantido:', error);
+      console.error('[Lash Store] Falha ao carregar catálogo do Supabase:', error);
     } finally {
       loading = false;
     }
@@ -565,7 +579,6 @@
     loadPublicCatalog();
   }
   window.addEventListener('lash:catalog-updated', loadPublicCatalog);
-})();
-</script>
+})();</script>
 
 </body></html>
